@@ -16,4 +16,5 @@ tests\bin\JsonEditorModelTests.exe
 The runner exits with a non-zero status if any test fails. The test cases cover
 round-trip JSON serialization, editing strings/numbers/booleans, inserting each
 JSON value type into arrays, deleting array items, rejecting invalid edits, and
-saving and reparsing the resulting file.
+saving and reparsing the resulting file while checking its indentation and
+CRLF line endings.

@@ -109,4 +109,4 @@ change, it validates the replacement, rebuilds a new `TJSONValue` document, and
 refreshes the tree.
 
 The save operation rebuilds the complete JSON document and writes UTF-8 text
-with `TFile.WriteAllText`.
+with two-space indentation and CRLF line endings.

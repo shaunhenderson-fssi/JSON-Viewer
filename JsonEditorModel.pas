@@ -228,7 +228,8 @@ var
 begin
   Json := BuildJson(ARoot);
   try
-    TFile.WriteAllText(AFileName, Json.ToJSON, TEncoding.UTF8);
+    TFile.WriteAllText(AFileName, AdjustLineBreaks(Json.Format(2),
+      tlbsCRLF), TEncoding.UTF8);
   finally
     Json.Free;
   end;

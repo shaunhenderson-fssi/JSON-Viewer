@@ -30,8 +30,7 @@ type
     procedure EditValueClick(Sender: TObject);
     procedure AddArrayItemClick(Sender: TObject);
     procedure DeleteArrayItemClick(Sender: TObject);
-    procedure TreeViewMouseDown(Sender: TObject; Button: TMouseButton;
-      Shift: TShiftState; X, Y: Integer);
+    procedure TreeViewMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure PopupMenuPopup(Sender: TObject);
   private
     FTreeView: TTreeView;
@@ -51,6 +50,11 @@ type
 
 var
   Form1: TForm1;
+
+const
+  CURLY_BRACE = '{}';
+  SQUARE_BRACKET = '[]';
+  STRING_TEXT = '""';
 
 implementation
 
@@ -125,20 +129,21 @@ var
 begin
   if AParent = nil then
     if ANode.Source is TJSONObject then
-      DisplayName := '{}'
+      DisplayName := CURLY_BRACE
     else if ANode.Source is TJSONArray then
-      DisplayName := '[]'
+      DisplayName := SQUARE_BRACKET
     else
       DisplayName := ANode.ValueText
   else if ANode.Source is TJSONObject then
-    DisplayName := ANode.Key + ': {}'
+    DisplayName := ANode.Key + ': ' + CURLY_BRACE
   else if ANode.Source is TJSONArray then
-    DisplayName := ANode.Key + ': []'
+    DisplayName := ANode.Key + ': ' + SQUARE_BRACKET
   else
     DisplayName := ANode.Key + ': ' + ANode.ValueText;
 
   TreeNode := FTreeView.Items.AddChild(AParent, DisplayName);
   TreeNode.Data := ANode;
+
   for Child in ANode.Children do
     BuildTreeNode(Child, TreeNode);
 end;
@@ -159,6 +164,7 @@ begin
   NewRoot := nil;
   Installed := False;
   CurrentFile := FCurrentFile;
+
   try
     NewRoot := JsonEditorModel.CreateEditorNode(ADocument, '');
     ClearEditor;
@@ -168,19 +174,23 @@ begin
     ADocument := nil;
     Installed := True;
     FTreeView.Items.BeginUpdate;
+
     try
       BuildTreeNode(FEditorRoot, nil);
       FTreeView.Items[0].Expand(False);
     finally
       FTreeView.Items.EndUpdate;
     end;
+
     FCurrentFile := CurrentFile;
     if FCurrentFile <> '' then
       Caption := 'JSON Viewer - ' + ExtractFileName(FCurrentFile);
   except
     NewRoot.Free;
+
     if Installed then
       ClearEditor;
+
     raise;
   end;
 end;
@@ -191,13 +201,13 @@ var
   NewRoot: TJsonEditorNode;
   Installed: Boolean;
 begin
-  Parsed := TJSONObject.ParseJSONValue(TFile.ReadAllText(AFileName,
-    TEncoding.UTF8));
+  Parsed := TJSONObject.ParseJSONValue(TFile.ReadAllText(AFileName, TEncoding.UTF8));
   if Parsed = nil then
     raise Exception.Create('The file does not contain valid JSON.');
 
   NewRoot := nil;
   Installed := False;
+
   try
     NewRoot := JsonEditorModel.CreateEditorNode(Parsed, '');
     ClearEditor;
@@ -207,19 +217,23 @@ begin
     Parsed := nil;
     Installed := True;
     FTreeView.Items.BeginUpdate;
+
     try
       BuildTreeNode(FEditorRoot, nil);
       FTreeView.Items[0].Expand(False);
     finally
       FTreeView.Items.EndUpdate;
     end;
+
     FCurrentFile := AFileName;
     Caption := 'JSON Viewer - ' + ExtractFileName(FCurrentFile);
   except
     NewRoot.Free;
     Parsed.Free;
+
     if Installed then
       ClearEditor;
+
     raise;
   end;
 end;
@@ -232,6 +246,7 @@ begin
   if Button = mbRight then
   begin
     TreeNode := FTreeView.GetNodeAt(X, Y);
+
     if TreeNode <> nil then
       FTreeView.Selected := TreeNode;
   end;
@@ -243,16 +258,11 @@ var
   TreeNode: TTreeNode;
 begin
   Node := SelectedNode;
-  FEditValueMenuItem.Enabled := (Node <> nil) and
-    ((Node.Source is TJSONString) or (Node.Source is TJSONNumber) or
-     (Node.Source is TJSONBool));
-  FAddArrayItemMenuItem.Enabled := (Node <> nil) and
-    (Node.Source is TJSONArray);
+  FEditValueMenuItem.Enabled := (Node <> nil) and ((Node.Source is TJSONString) or (Node.Source is TJSONNumber) or (Node.Source is TJSONBool));
+  FAddArrayItemMenuItem.Enabled := (Node <> nil) and (Node.Source is TJSONArray);
 
   TreeNode := FTreeView.Selected;
-  FDeleteArrayItemMenuItem.Enabled := (TreeNode <> nil) and
-    (TreeNode.Parent <> nil) and (TreeNode.Parent.Data <> nil) and
-    (TJsonEditorNode(TreeNode.Parent.Data).Source is TJSONArray);
+  FDeleteArrayItemMenuItem.Enabled := (TreeNode <> nil) and (TreeNode.Parent <> nil) and (TreeNode.Parent.Data <> nil) and (TJsonEditorNode(TreeNode.Parent.Data).Source is TJSONArray);
 end;
 
 procedure TForm1.EditValueClick(Sender: TObject);
@@ -262,14 +272,20 @@ var
   UpdatedDocument: TJSONValue;
 begin
   Node := SelectedNode;
-  if (Node = nil) or
-    not ((Node.Source is TJSONString) or (Node.Source is TJSONNumber) or
-         (Node.Source is TJSONBool)) then
+
+  if 
+    (Node = nil) or 
+    not (
+      (Node.Source is TJSONString) or 
+      (Node.Source is TJSONNumber) or 
+      (Node.Source is TJSONBool)
+    ) 
+  then
     Exit;
 
   JsonText := Node.ValueText;
-  if not InputQuery('Edit JSON value', 'Enter a JSON value of the same type:',
-    JsonText) then
+
+  if not InputQuery('Edit JSON value', 'Enter a JSON value of the same type:', JsonText) then
     Exit;
 
   UpdatedDocument := nil;
@@ -278,9 +294,9 @@ begin
     RefreshEditor(UpdatedDocument);
   except
     on E: Exception do
-      MessageDlg('Could not edit the value:' + sLineBreak + E.Message,
-        mtError, [mbOK], 0);
+      MessageDlg('Could not edit the value:' + sLineBreak + E.Message, mtError, [mbOK], 0);
   end;
+
   UpdatedDocument.Free;
 end;
 
@@ -291,10 +307,12 @@ var
   UpdatedDocument: TJSONValue;
 begin
   ArrayNode := SelectedNode;
+
   if (ArrayNode = nil) or not (ArrayNode.Source is TJSONArray) then
     Exit;
 
-  JsonText := '""';
+  JsonText := STRING_TEXT;
+
   if not InputQuery('Add array item', 'Enter a JSON value:', JsonText) then
     Exit;
 
@@ -304,8 +322,7 @@ begin
     RefreshEditor(UpdatedDocument);
   except
     on E: Exception do
-      MessageDlg('Could not add the array item:' + sLineBreak + E.Message,
-        mtError, [mbOK], 0);
+      MessageDlg('Could not add the array item:' + sLineBreak + E.Message, mtError, [mbOK], 0);
   end;
   UpdatedDocument.Free;
 end;
@@ -320,11 +337,17 @@ var
   UpdatedDocument: TJSONValue;
 begin
   TreeNode := FTreeView.Selected;
-  if (TreeNode = nil) or (TreeNode.Parent = nil) or
-    (TreeNode.Parent.Data = nil) then
+
+  if 
+    (TreeNode = nil) or 
+    (TreeNode.Parent = nil) or
+    (TreeNode.Parent.Data = nil) 
+  then
     Exit;
+
   ArrayNode := TJsonEditorNode(TreeNode.Parent.Data);
   ItemNode := SelectedNode;
+
   if not (ArrayNode.Source is TJSONArray) then
     Exit;
 
@@ -337,16 +360,15 @@ begin
         ItemIndex := I;
         Break;
       end;
+
     if ItemIndex < 0 then
       raise Exception.Create('Could not locate the selected array item.');
 
-    UpdatedDocument := BuildJsonWithoutArrayItem(FEditorRoot, ArrayNode,
-      ItemIndex);
+    UpdatedDocument := BuildJsonWithoutArrayItem(FEditorRoot, ArrayNode, ItemIndex);
     RefreshEditor(UpdatedDocument);
   except
     on E: Exception do
-      MessageDlg('Could not delete the array item:' + sLineBreak + E.Message,
-        mtError, [mbOK], 0);
+      MessageDlg('Could not delete the array item:' + sLineBreak + E.Message, mtError, [mbOK], 0);
   end;
   UpdatedDocument.Free;
 end;
@@ -359,14 +381,14 @@ begin
   try
     Dialog.Filter := 'JSON files (*.json)|*.json|All files (*.*)|*.*';
     Dialog.DefaultExt := 'json';
+
     if Dialog.Execute then
       try
         LoadJson(Dialog.FileName);
         Label1.Visible := False;
       except
         on E: Exception do
-          MessageDlg('Could not open the JSON file:' + sLineBreak + E.Message,
-            mtError, [mbOK], 0);
+          MessageDlg('Could not open the JSON file:' + sLineBreak + E.Message, mtError, [mbOK], 0);
       end;
   finally
     Dialog.Free;
@@ -391,8 +413,10 @@ begin
     try
       Dialog.Filter := 'JSON files (*.json)|*.json|All files (*.*)|*.*';
       Dialog.DefaultExt := 'json';
+
       if not Dialog.Execute then
         Exit;
+
       TargetFile := Dialog.FileName;
     finally
       Dialog.Free;
@@ -405,8 +429,7 @@ begin
     Caption := 'JSON Viewer - ' + ExtractFileName(FCurrentFile);
   except
     on E: Exception do
-      MessageDlg('Could not save the JSON file:' + sLineBreak + E.Message,
-        mtError, [mbOK], 0);
+      MessageDlg('Could not save the JSON file:' + sLineBreak + E.Message, mtError, [mbOK], 0);
   end;
 end;
 

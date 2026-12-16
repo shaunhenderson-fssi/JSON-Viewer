@@ -248,6 +248,7 @@ var
   Root: TJsonEditorNode;
   EditedRoot: TJsonEditorNode;
   FileName: string;
+  SavedText: string;
 begin
   Source := ParseJson(FixtureJson);
   Root := CreateEditorNode(Source, '');
@@ -259,7 +260,16 @@ begin
     Edited := BuildJsonWithArrayItem(Root, Root.Children[4], 'false');
     EditedRoot := CreateEditorNode(Edited, '');
     SaveJsonFile(EditedRoot, FileName);
-    Saved := ParseJson(TFile.ReadAllText(FileName, TEncoding.UTF8));
+    SavedText := TFile.ReadAllText(FileName, TEncoding.UTF8);
+    Check(Pos(#13#10, SavedText) > 0,
+      'Saved JSON should use CRLF line endings.');
+    Check(Pos(#10, StringReplace(SavedText, #13#10, '', [rfReplaceAll])) = 0,
+      'Saved JSON should not contain bare LF characters.');
+    Check(Pos(#13#10 + '  "text": "original",', SavedText) > 0,
+      'Saved JSON should indent object properties with two spaces.');
+    Check(Pos(#13#10 + '      "ok": true', SavedText) > 0,
+      'Saved nested JSON should use an additional two-space indent.');
+    Saved := ParseJson(SavedText);
     CheckJsonEquals(Saved,
       '{"text":"original","count":10,"enabled":true,"nothing":null,' +
       '"items":["first",2,false,{"ok":true},[3],false],' +
