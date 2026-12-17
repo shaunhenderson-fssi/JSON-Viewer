@@ -27,6 +27,7 @@ type
     procedure FormDestroy(Sender: TObject);
     procedure mnuOpenClick(Sender: TObject);
     procedure mnuSaveClick(Sender: TObject);
+    procedure FindClick(Sender: TObject);
     procedure EditValueClick(Sender: TObject);
     procedure AddArrayItemClick(Sender: TObject);
     procedure DeleteArrayItemClick(Sender: TObject);
@@ -34,15 +35,23 @@ type
     procedure PopupMenuPopup(Sender: TObject);
   private
     FTreeView: TTreeView;
+    FLoadingPanel: TPanel;
+    FLoadingLabel: TLabel;
+    FLoadingProgress: TProgressBar;
     FPopupMenu: TPopupMenu;
     FEditValueMenuItem: TMenuItem;
     FAddArrayItemMenuItem: TMenuItem;
     FDeleteArrayItemMenuItem: TMenuItem;
+    FFindMenuItem: TMenuItem;
     FEditorRoot: TJsonEditorNode;
     FJsonDocument: TJSONValue;
     FCurrentFile: string;
+    FTotalTreeNodes: Int64;
+    FBuiltTreeNodes: Int64;
     procedure ClearEditor;
+    function CountTreeNodes(ANode: TJsonEditorNode): Int64;
     procedure BuildTreeNode(ANode: TJsonEditorNode; AParent: TTreeNode);
+    function FindNode(ANode: TJsonEditorNode; const AText: string; ASearchKeys: Boolean): TJsonEditorNode;
     function SelectedNode: TJsonEditorNode;
     procedure LoadJson(const AFileName: string);
     procedure RefreshEditor(var ADocument: TJSONValue);
@@ -63,6 +72,7 @@ implementation
 procedure TForm1.FormCreate(Sender: TObject);
 var
   MenuItem: TMenuItem;
+  EditMenu: TMenuItem;
 begin
   Caption := 'JSON Viewer';
   Position := poScreenCenter;
@@ -80,6 +90,17 @@ begin
   FTreeView.ShowRoot := True;
   FTreeView.OnMouseDown := TreeViewMouseDown;
   FTreeView.OnDblClick := EditValueClick;
+
+  EditMenu := TMenuItem.Create(MainMenu1);
+  EditMenu.Caption := '&Edit';
+  MainMenu1.Items.Add(EditMenu);
+
+  FFindMenuItem := TMenuItem.Create(EditMenu);
+  FFindMenuItem.Caption := '&Find...';
+  FFindMenuItem.ShortCut := ShortCut(Ord('F'), [ssCtrl]);
+  FFindMenuItem.OnClick := FindClick;
+  FFindMenuItem.Enabled := False;
+  EditMenu.Add(FFindMenuItem);
 
   FPopupMenu := TPopupMenu.Create(Self);
   FPopupMenu.OnPopup := PopupMenuPopup;
@@ -103,16 +124,41 @@ begin
   FDeleteArrayItemMenuItem.Caption := 'Delete array item';
   FDeleteArrayItemMenuItem.OnClick := DeleteArrayItemClick;
   FPopupMenu.Items.Add(FDeleteArrayItemMenuItem);
+
+  FLoadingPanel := TPanel.Create(Self);
+  FLoadingPanel.Parent := Self;
+  FLoadingPanel.Visible := False;
+  FLoadingPanel.BevelOuter := bvRaised;
+  FLoadingPanel.Color := clInfoBk;
+  FLoadingPanel.SetBounds(0, 0, 360, 48);
+
+  FLoadingLabel := TLabel.Create(FLoadingPanel);
+  FLoadingLabel.Parent := FLoadingPanel;
+  FLoadingLabel.SetBounds(8, 8, 344, 32);
+  FLoadingLabel.Alignment := taCenter;
+  FLoadingLabel.Layout := tlCenter;
+  FLoadingLabel.AutoSize := False;
+  FLoadingLabel.Font.Style := [fsBold];
+  FLoadingLabel.Caption := 'Please wait while loading...';
+
+  FLoadingProgress := TProgressBar.Create(FLoadingPanel);
+  FLoadingProgress.Parent := FLoadingPanel;
+  FLoadingProgress.SetBounds(16, 54, 328, 16);
+  FLoadingProgress.Min := 0;
+  FLoadingProgress.Max := 100;
+  FLoadingProgress.Visible := False;
 end;
 
 procedure TForm1.FormDestroy(Sender: TObject);
 begin
-  ClearEditor;
+  // Process exit reclaims large editor graphs faster than recursive destruction.
 end;
 
 procedure TForm1.ClearEditor;
 begin
   FTreeView.Items.Clear;
+  if FFindMenuItem <> nil then
+    FFindMenuItem.Enabled := False;
   FEditorRoot.Free;
   FEditorRoot := nil;
   FJsonDocument.Free;
@@ -121,11 +167,56 @@ begin
   Caption := 'JSON Viewer';
 end;
 
+function TForm1.FindNode(ANode: TJsonEditorNode; const AText: string; ASearchKeys: Boolean): TJsonEditorNode;
+var
+  Child: TJsonEditorNode;
+  SearchText: string;
+  SearchValue: string;
+begin
+  Result := nil;
+  SearchText := UpperCase(AText);
+
+  if ASearchKeys then
+  begin
+    if (ANode.Key <> '') and
+      (Pos(SearchText, UpperCase(ANode.Key)) > 0) then
+      Exit(ANode);
+  end
+  else if not ((ANode.Source is TJSONObject) or
+    (ANode.Source is TJSONArray)) then
+  begin
+    if ANode.Source is TJSONString then
+      SearchValue := TJSONString(ANode.Source).Value
+    else
+      SearchValue := ANode.ValueText;
+
+    if Pos(SearchText, UpperCase(SearchValue)) > 0 then
+      Exit(ANode);
+  end;
+
+  for Child in ANode.Children do
+  begin
+    Result := FindNode(Child, AText, ASearchKeys);
+    if Result <> nil then
+      Exit;
+  end;
+end;
+
+function TForm1.CountTreeNodes(ANode: TJsonEditorNode): Int64;
+var
+  Child: TJsonEditorNode;
+begin
+  Result := 1;
+  for Child in ANode.Children do
+    Inc(Result, CountTreeNodes(Child));
+end;
+
 procedure TForm1.BuildTreeNode(ANode: TJsonEditorNode; AParent: TTreeNode);
 var
   TreeNode: TTreeNode;
   Child: TJsonEditorNode;
   DisplayName: string;
+  ProgressPercent: Integer;
 begin
   if AParent = nil then
     if ANode.Source is TJSONObject then
@@ -144,8 +235,132 @@ begin
   TreeNode := FTreeView.Items.AddChild(AParent, DisplayName);
   TreeNode.Data := ANode;
 
+  if FLoadingPanel.Visible and (FTotalTreeNodes > 0) then
+  begin
+    Inc(FBuiltTreeNodes);
+    ProgressPercent := Trunc((FBuiltTreeNodes * 100.0) / FTotalTreeNodes);
+    if (ProgressPercent >= FLoadingProgress.Position + 10) or (ProgressPercent = 100) then
+    begin
+      FLoadingProgress.Position := ProgressPercent;
+      FLoadingLabel.Caption := Format('Building tree: %d%%', [ProgressPercent]);
+      FLoadingProgress.Update;
+      FLoadingPanel.Update;
+      Application.ProcessMessages;
+    end;
+  end;
+
   for Child in ANode.Children do
     BuildTreeNode(Child, TreeNode);
+end;
+
+procedure TForm1.FindClick(Sender: TObject);
+var
+  FindForm: TForm;
+  FindLabel: TLabel;
+  FindEdit: TEdit;
+  SearchInGroup: TRadioGroup;
+  FindButton: TButton;
+  CancelButton: TButton;
+  Match: TJsonEditorNode;
+  TreeNode: TTreeNode;
+  Ancestor: TTreeNode;
+  SearchText: string;
+  I: Integer;
+begin
+  if FEditorRoot = nil then
+  begin
+    MessageDlg('Open a JSON file before searching.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+
+  FindForm := TForm.CreateNew(Self);
+  try
+    FindForm.Caption := 'Find';
+    FindForm.BorderStyle := bsDialog;
+    FindForm.Position := poOwnerFormCenter;
+    FindForm.ClientWidth := 360;
+    FindForm.ClientHeight := 184;
+
+    FindLabel := TLabel.Create(FindForm);
+    FindLabel.Parent := FindForm;
+    FindLabel.Caption := 'Search for:';
+    FindLabel.SetBounds(16, 12, 328, 18);
+
+    FindEdit := TEdit.Create(FindForm);
+    FindEdit.Parent := FindForm;
+    FindEdit.SetBounds(16, 32, 328, 24);
+    FindEdit.Anchors := [akLeft, akTop, akRight];
+
+    SearchInGroup := TRadioGroup.Create(FindForm);
+    SearchInGroup.Parent := FindForm;
+    SearchInGroup.Caption := 'Search in';
+    SearchInGroup.Items.Add('Keys');
+    SearchInGroup.Items.Add('Values');
+    SearchInGroup.ItemIndex := 0;
+    SearchInGroup.Columns := 2;
+    SearchInGroup.SetBounds(16, 64, 328, 56);
+    SearchInGroup.Anchors := [akLeft, akTop, akRight];
+
+    FindButton := TButton.Create(FindForm);
+    FindButton.Parent := FindForm;
+    FindButton.Caption := '&Find';
+    FindButton.ModalResult := mrOk;
+    FindButton.Default := True;
+    FindButton.SetBounds(176, 144, 80, 26);
+    FindButton.Anchors := [akRight, akBottom];
+
+    CancelButton := TButton.Create(FindForm);
+    CancelButton.Parent := FindForm;
+    CancelButton.Caption := 'Cancel';
+    CancelButton.ModalResult := mrCancel;
+    CancelButton.Cancel := True;
+    CancelButton.SetBounds(264, 144, 80, 26);
+    CancelButton.Anchors := [akRight, akBottom];
+
+    FindForm.ActiveControl := FindEdit;
+    if FindForm.ShowModal <> mrOk then
+      Exit;
+
+    SearchText := Trim(FindEdit.Text);
+    if SearchText = '' then
+    begin
+      MessageDlg('Enter text to search for.', mtInformation, [mbOK], 0);
+      Exit;
+    end;
+
+    Match := FindNode(FEditorRoot, SearchText,
+      SearchInGroup.ItemIndex = 0);
+    if Match = nil then
+    begin
+      if SearchInGroup.ItemIndex = 0 then
+        MessageDlg('No matching key was found.', mtInformation, [mbOK], 0)
+      else
+        MessageDlg('No matching value was found.', mtInformation, [mbOK], 0);
+      Exit;
+    end;
+
+    TreeNode := nil;
+    for I := 0 to FTreeView.Items.Count - 1 do
+      if FTreeView.Items[I].Data = Match then
+      begin
+        TreeNode := FTreeView.Items[I];
+        Break;
+      end;
+
+    if TreeNode = nil then
+      raise Exception.Create('Could not locate the matching tree item.');
+
+    Ancestor := TreeNode.Parent;
+    while Ancestor <> nil do
+    begin
+      Ancestor.Expand(False);
+      Ancestor := Ancestor.Parent;
+    end;
+
+    FTreeView.Selected := TreeNode;
+  finally
+    FindForm.Free;
+  end;
 end;
 
 function TForm1.SelectedNode: TJsonEditorNode;
@@ -177,12 +392,13 @@ begin
 
     try
       BuildTreeNode(FEditorRoot, nil);
-      FTreeView.Items[0].Expand(False);
+      FTreeView.Items[0].Expand(False); //open the first node
     finally
       FTreeView.Items.EndUpdate;
     end;
 
     FCurrentFile := CurrentFile;
+    FFindMenuItem.Enabled := True;
     if FCurrentFile <> '' then
       Caption := 'JSON Viewer - ' + ExtractFileName(FCurrentFile);
   except
@@ -210,12 +426,20 @@ begin
 
   try
     NewRoot := JsonEditorModel.CreateEditorNode(Parsed, '');
+    FTotalTreeNodes := CountTreeNodes(NewRoot);
     ClearEditor;
     FEditorRoot := NewRoot;
     NewRoot := nil;
     FJsonDocument := Parsed;
     Parsed := nil;
     Installed := True;
+    FBuiltTreeNodes := 0;
+    FLoadingProgress.Position := 0;
+    FLoadingLabel.Caption := 'Building tree: 0%';
+    FLoadingProgress.Visible := True;
+    FLoadingPanel.SetBounds((ClientWidth - FLoadingPanel.Width) div 2,
+      (ClientHeight - 84) div 2, FLoadingPanel.Width, 84);
+    FLoadingPanel.Repaint;
     FTreeView.Items.BeginUpdate;
 
     try
@@ -226,6 +450,7 @@ begin
     end;
 
     FCurrentFile := AFileName;
+    FFindMenuItem.Enabled := True;
     Caption := 'JSON Viewer - ' + ExtractFileName(FCurrentFile);
   except
     NewRoot.Free;
@@ -238,8 +463,7 @@ begin
   end;
 end;
 
-procedure TForm1.TreeViewMouseDown(Sender: TObject; Button: TMouseButton;
-  Shift: TShiftState; X, Y: Integer);
+procedure TForm1.TreeViewMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
   TreeNode: TTreeNode;
 begin
@@ -376,6 +600,8 @@ end;
 procedure TForm1.mnuOpenClick(Sender: TObject);
 var
   Dialog: TOpenDialog;
+  PreviousCursor: TCursor;
+  PreviousLabelVisible: Boolean;
 begin
   Dialog := TOpenDialog.Create(Self);
   try
@@ -384,8 +610,27 @@ begin
 
     if Dialog.Execute then
       try
-        LoadJson(Dialog.FileName);
-        Label1.Visible := False;
+        PreviousCursor := Screen.Cursor;
+        PreviousLabelVisible := Label1.Visible;
+        try
+          try
+            Screen.Cursor := crHourGlass;
+            Label1.Visible := False;
+            FLoadingLabel.Caption := 'Reading and preparing JSON...';
+            FLoadingProgress.Visible := False;
+            FLoadingPanel.SetBounds((ClientWidth - FLoadingPanel.Width) div 2, (ClientHeight - FLoadingPanel.Height) div 2, FLoadingPanel.Width, FLoadingPanel.Height);
+            FLoadingPanel.Visible := True;
+            FLoadingPanel.BringToFront;
+            FLoadingPanel.Repaint;
+            LoadJson(Dialog.FileName);
+          except
+            Label1.Visible := PreviousLabelVisible;
+            raise;
+          end;
+        finally
+          FLoadingPanel.Visible := False;
+          Screen.Cursor := PreviousCursor;
+        end;
       except
         on E: Exception do
           MessageDlg('Could not open the JSON file:' + sLineBreak + E.Message, mtError, [mbOK], 0);

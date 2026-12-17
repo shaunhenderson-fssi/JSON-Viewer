@@ -11,7 +11,10 @@ the interface.
 ## Features
 
 - Open a `.json` file, or another file, through **File > Open**.
+- Show a wait message and busy cursor while preparing a file, with progress
+  while building its tree.
 - Browse objects and nested arrays in a tree view.
+- Search keys or values with **Edit > Find** or **Ctrl+F**.
 - Expand and collapse objects and arrays.
 - Edit string, number, and boolean values.
 - Add string, number, boolean, null, array, or object values to an array.
@@ -30,18 +33,22 @@ the interface.
    - `[]:` identifies an array.
    - Array items are shown with indexes such as `[0]`, `[1]`, and `[2]`.
    - Scalar values are shown as `key: value`.
-4. Use one of these methods to edit a string, number, or boolean:
+4. Press **Ctrl+F** (or choose **Edit > Find**) to search for text in keys or
+   values. Search is case-insensitive and matches partial text. A match is
+   selected in the tree, with its containing objects and arrays expanded. If
+   there is no match, the application displays a message.
+5. Use one of these methods to edit a string, number, or boolean:
    - Double-click the value.
    - Right-click the value and choose **Edit value...**.
-5. Enter the replacement using JSON syntax. For example:
+6. Enter the replacement using JSON syntax. For example:
    - String: `"new text"`
    - Number: `42` or `-2.75e2`
    - Boolean: `true` or `false`
-6. To add an array item, right-click the array node and choose
+7. To add an array item, right-click the array node and choose
    **Add array item...**, then enter any valid JSON value.
-7. To delete an array item, right-click the item and choose
+8. To delete an array item, right-click the item and choose
    **Delete array item**.
-8. Choose **File > Save** to save the document.
+9. Choose **File > Save** to save the document.
 
 Opening an invalid JSON file or entering an invalid replacement is rejected
 with an error message. The existing editor document is not changed by a rejected
