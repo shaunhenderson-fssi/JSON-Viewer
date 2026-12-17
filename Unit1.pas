@@ -48,7 +48,7 @@ type
     FCurrentFile: string;
     FTotalTreeNodes: Int64;
     FBuiltTreeNodes: Int64;
-    procedure ClearEditor;
+    procedure ClearEditor(AFreeDataInBackground: Boolean = False);
     function CountTreeNodes(ANode: TJsonEditorNode): Int64;
     procedure BuildTreeNode(ANode: TJsonEditorNode; AParent: TTreeNode);
     function FindNode(ANode: TJsonEditorNode; const AText: string; ASearchKeys: Boolean): TJsonEditorNode;
@@ -61,9 +61,10 @@ var
   Form1: TForm1;
 
 const
-  CURLY_BRACE = '{}';
-  SQUARE_BRACKET = '[]';
-  STRING_TEXT = '""';
+  CURLY_BRACE = '{}'; //denotes an object
+  SQUARE_BRACKET = '[]'; //denotes an array
+  STRING_TEXT = '""'; //denotes a string
+  MAX_INITIAL_ROOT_CHILDREN = 500; //if there is LESS than this number, auto open the first node
 
 implementation
 
@@ -154,17 +155,55 @@ begin
   // Process exit reclaims large editor graphs faster than recursive destruction.
 end;
 
-procedure TForm1.ClearEditor;
+procedure TForm1.ClearEditor(AFreeDataInBackground: Boolean);
+var
+  OldEditorRoot: TJsonEditorNode;
+  OldJsonDocument: TJSONValue;
+  CleanupThread: TThread;
 begin
-  FTreeView.Items.Clear;
+  FTreeView.Items.BeginUpdate;
+  try
+    FTreeView.Items.Clear;
+  finally
+    FTreeView.Items.EndUpdate;
+  end;
   if FFindMenuItem <> nil then
     FFindMenuItem.Enabled := False;
-  FEditorRoot.Free;
+
+  OldEditorRoot := FEditorRoot;
   FEditorRoot := nil;
-  FJsonDocument.Free;
+  OldJsonDocument := FJsonDocument;
   FJsonDocument := nil;
   FCurrentFile := '';
   Caption := 'JSON Viewer';
+
+  if AFreeDataInBackground and
+    ((OldEditorRoot <> nil) or (OldJsonDocument <> nil)) then
+  begin
+    try
+      CleanupThread := TThread.CreateAnonymousThread(
+        procedure
+        begin
+          OldEditorRoot.Free;
+          OldJsonDocument.Free;
+        end);
+      try
+        CleanupThread.Start;
+      except
+        CleanupThread.Free;
+        raise;
+      end;
+    except
+      OldEditorRoot.Free;
+      OldJsonDocument.Free;
+      raise;
+    end;
+  end
+  else
+  begin
+    OldEditorRoot.Free;
+    OldJsonDocument.Free;
+  end;
 end;
 
 function TForm1.FindNode(ANode: TJsonEditorNode; const AText: string; ASearchKeys: Boolean): TJsonEditorNode;
@@ -239,13 +278,15 @@ begin
   begin
     Inc(FBuiltTreeNodes);
     ProgressPercent := Trunc((FBuiltTreeNodes * 100.0) / FTotalTreeNodes);
-    if (ProgressPercent >= FLoadingProgress.Position + 10) or (ProgressPercent = 100) then
+    if ProgressPercent > 99 then
+      ProgressPercent := 99;
+
+    if (ProgressPercent >= FLoadingProgress.Position + 10) or
+      (ProgressPercent = 99) then
     begin
       FLoadingProgress.Position := ProgressPercent;
       FLoadingLabel.Caption := Format('Building tree: %d%%', [ProgressPercent]);
-      FLoadingProgress.Update;
       FLoadingPanel.Update;
-      Application.ProcessMessages;
     end;
   end;
 
@@ -392,7 +433,8 @@ begin
 
     try
       BuildTreeNode(FEditorRoot, nil);
-      FTreeView.Items[0].Expand(False); //open the first node
+      if FEditorRoot.Children.Count <= MAX_INITIAL_ROOT_CHILDREN then
+        FTreeView.Items[0].Expand(False);
     finally
       FTreeView.Items.EndUpdate;
     end;
@@ -427,7 +469,12 @@ begin
   try
     NewRoot := JsonEditorModel.CreateEditorNode(Parsed, '');
     FTotalTreeNodes := CountTreeNodes(NewRoot);
-    ClearEditor;
+    if FEditorRoot <> nil then
+    begin
+      FLoadingLabel.Caption := 'Replacing previous document...';
+      FLoadingPanel.Update;
+    end;
+    ClearEditor(True);
     FEditorRoot := NewRoot;
     NewRoot := nil;
     FJsonDocument := Parsed;
@@ -444,7 +491,10 @@ begin
 
     try
       BuildTreeNode(FEditorRoot, nil);
-      FTreeView.Items[0].Expand(False);
+      FLoadingLabel.Caption := 'Finalizing...';
+      FLoadingPanel.Update;
+      if FEditorRoot.Children.Count <= MAX_INITIAL_ROOT_CHILDREN then
+        FTreeView.Items[0].Expand(False);
     finally
       FTreeView.Items.EndUpdate;
     end;
@@ -457,7 +507,7 @@ begin
     Parsed.Free;
 
     if Installed then
-      ClearEditor;
+      ClearEditor(True);
 
     raise;
   end;

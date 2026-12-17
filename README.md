@@ -26,13 +26,15 @@ the interface.
 
 ## Using the application
 
-1. Start `JSON_Viewer.exe`.
+1. Start `JSON Viewer.exe`.
 2. Choose **File > Open** and select a JSON file.
 3. Browse the tree:
    - `{}:` identifies an object.
    - `[]:` identifies an array.
    - Array items are shown with indexes such as `[0]`, `[1]`, and `[2]`.
    - Scalar values are shown as `key: value`.
+   - Roots with more than 500 immediate items start collapsed; expand them as
+     needed.
 4. Press **Ctrl+F** (or choose **Edit > Find**) to search for text in keys or
    values. Search is case-insensitive and matches partial text. A match is
    selected in the tree, with its containing objects and arrays expanded. If
@@ -79,7 +81,7 @@ msbuild.exe JSON_Viewer.dproj /t:Build /p:Config=Release /p:Platform=Win32
 The Win32 executable is written to:
 
 ```text
-Win32\Release\JSON_Viewer.exe
+Win32\Release\JSON Viewer.exe
 ```
 
 For a Debug build, replace `Release` with `Debug`.
