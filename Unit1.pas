@@ -32,6 +32,8 @@ type
     procedure AddArrayItemClick(Sender: TObject);
     procedure DeleteArrayItemClick(Sender: TObject);
     procedure TreeViewMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure TreeViewCustomDrawItem(Sender: TCustomTreeView; Node: TTreeNode;
+      State: TCustomDrawState; var DefaultDraw: Boolean);
     procedure PopupMenuPopup(Sender: TObject);
   private
     FTreeView: TTreeView;
@@ -90,6 +92,7 @@ begin
   FTreeView.ShowLines := True;
   FTreeView.ShowRoot := True;
   FTreeView.OnMouseDown := TreeViewMouseDown;
+  FTreeView.OnCustomDrawItem := TreeViewCustomDrawItem;
   FTreeView.OnDblClick := EditValueClick;
 
   EditMenu := TMenuItem.Create(MainMenu1);
@@ -256,6 +259,8 @@ var
   Child: TJsonEditorNode;
   DisplayName: string;
   ProgressPercent: Integer;
+const
+  DUMMY_TEXT: TArray<string> = ['Building tree', 'Please wait', 'Loading', 'Eating RAM', 'Crunching numbers', 'Almost done', 'Getting there', 'Hang tight', 'Working hard', 'Processing', 'Discombobulating'];
 begin
   if AParent = nil then
     if ANode.Source is TJSONObject then
@@ -285,7 +290,7 @@ begin
       (ProgressPercent = 99) then
     begin
       FLoadingProgress.Position := ProgressPercent;
-      FLoadingLabel.Caption := Format('Building tree: %d%%', [ProgressPercent]);
+      FLoadingLabel.Caption := Format('%s: %d%%', [DUMMY_TEXT[random(Length(DUMMY_TEXT))], ProgressPercent]);
       FLoadingPanel.Update;
     end;
   end;
@@ -474,6 +479,7 @@ begin
       FLoadingLabel.Caption := 'Replacing previous document...';
       FLoadingPanel.Update;
     end;
+
     ClearEditor(True);
     FEditorRoot := NewRoot;
     NewRoot := nil;
@@ -484,8 +490,7 @@ begin
     FLoadingProgress.Position := 0;
     FLoadingLabel.Caption := 'Building tree: 0%';
     FLoadingProgress.Visible := True;
-    FLoadingPanel.SetBounds((ClientWidth - FLoadingPanel.Width) div 2,
-      (ClientHeight - 84) div 2, FLoadingPanel.Width, 84);
+    FLoadingPanel.SetBounds((ClientWidth - FLoadingPanel.Width) div 2, (ClientHeight - 84) div 2, FLoadingPanel.Width, 84);
     FLoadingPanel.Repaint;
     FTreeView.Items.BeginUpdate;
 
@@ -524,6 +529,26 @@ begin
     if TreeNode <> nil then
       FTreeView.Selected := TreeNode;
   end;
+end;
+
+procedure TForm1.TreeViewCustomDrawItem(Sender: TCustomTreeView; Node: TTreeNode; State: TCustomDrawState; var DefaultDraw: Boolean);
+var
+  JsonNode: TJsonEditorNode;
+begin
+  DefaultDraw := True;
+  if (Node = nil) or (Node.Data = nil) or (cdsSelected in State) then
+    Exit;
+
+  JsonNode := TJsonEditorNode(Node.Data);
+  if JsonNode.Source is TJSONNumber then
+    Sender.Canvas.Font.Color := clPurple
+  else if JsonNode.Source is TJSONString then
+    Sender.Canvas.Font.Color := clBlue
+  else if JsonNode.Source is TJSONBool then
+    if TJSONBool(JsonNode.Source).AsBoolean then
+      Sender.Canvas.Font.Color := clGreen
+    else
+      Sender.Canvas.Font.Color := clRed;
 end;
 
 procedure TForm1.PopupMenuPopup(Sender: TObject);
